@@ -21,6 +21,10 @@ services:
       # .github/workflows/update-tle.yml refreshes every 6 hours.
       - key: TLE_FALLBACK_URL
         value: https://raw.githubusercontent.com/idevanshrai/satellite-collsion-predictor/tle-data/{group}.tle
+      # Serve the all-vs-all "space traffic" result computed by the same GitHub
+      # Action instead of running it here (it needs ~260 MB in a second process).
+      - key: TRAFFIC_URL
+        value: https://raw.githubusercontent.com/idevanshrai/satellite-collsion-predictor/tle-data/traffic.json
       # Whole-catalogue screening needs ~280 MB at 24 h and ~500 MB at 72 h;
       # the free plan has 512 MB. Raise to 72 on a larger plan.
       - key: MAX_SCREEN_HOURS

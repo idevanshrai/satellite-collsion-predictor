@@ -1,4 +1,5 @@
 import itertools
+import time
 from dataclasses import replace
 
 import pytest
@@ -63,3 +64,83 @@ def test_density_kinds(records):
     body = density(recs + [debris])
     assert sum(map(sum, body["counts"]["debris"])) == 1
     assert sum(map(sum, body["counts"]["payload"])) >= 20
+
+
+# ---------- RemoteTraffic (precomputed result served from a URL) ----------
+
+class _Resp:
+    def __init__(self, data=None, status=200):
+        self.data, self.status_code = data, status
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            import requests
+            raise requests.HTTPError(f"HTTP {self.status_code}")
+
+    def json(self):
+        if self.data is None:
+            raise ValueError("not JSON")
+        return self.data
+
+
+class _Session:
+    def __init__(self, *responses):
+        self.responses, self.calls = list(responses), 0
+
+    def get(self, url, timeout, headers):
+        self.calls += 1
+        r = self.responses.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+def _payload():
+    from datetime import timedelta
+    from predictor import iso, utc_now
+    now = utc_now()
+    return {"window": {"start": iso(now - timedelta(hours=2)), "hours": 30.0, "step_s": 20.0},
+            "threshold_km": 10.0, "stats": {"objects": 3}, "catalog_version": "v1",
+            "results": [{"tca": iso(now - timedelta(hours=1)), "miss_distance_km": 0.5},
+                        {"tca": iso(now + timedelta(hours=1)), "miss_distance_km": 1.5}]}
+
+
+def test_remote_traffic_serves_upcoming_only():
+    from traffic import RemoteTraffic
+    rt = RemoteTraffic("https://mirror.example/traffic.json", session=_Session(_Resp(_payload())))
+    body = rt.status()
+    assert body["state"] == "ready" and body["catalog_version"] == "v1"
+    assert [r["miss_distance_km"] for r in body["result"]["results"]] == [1.5]
+
+
+def test_remote_traffic_polls_and_keeps_last_good():
+    import requests
+    from traffic import RemoteTraffic
+    session = _Session(_Resp(_payload()), requests.ConnectionError("down"))
+    rt = RemoteTraffic("https://mirror.example/traffic.json", session=session, poll_s=1800)
+    rt.status()
+    rt.status()
+    assert session.calls == 1  # cached within poll_s
+    rt._next_poll = 0           # force the next poll, which fails
+    body = rt.status()
+    assert session.calls == 2 and body["state"] == "ready" and body["result"]["results"]
+    assert rt._next_poll - time.time() <= rt.retry_s  # failure retries sooner than poll_s
+
+
+def test_remote_traffic_error_without_data():
+    from traffic import RemoteTraffic
+    rt = RemoteTraffic("https://mirror.example/traffic.json", session=_Session(_Resp(status=404)))
+    body = rt.status()
+    assert body["state"] == "error" and "404" in body["error"] and body["result"] is None
+
+
+def test_compute_traffic_tool(tmp_path):
+    import json, os, shutil, subprocess, sys
+    here = os.path.dirname(os.path.abspath(__file__))
+    shutil.copy(os.path.join(here, "data", "sample.tle"), tmp_path / "sample.tle")
+    out = tmp_path / "traffic.json"
+    tool = os.path.join(here, "..", "..", "tools", "compute_traffic.py")
+    subprocess.run([sys.executable, tool, str(tmp_path), str(out), "--groups", "sample", "--hours", "2"],
+                   check=True, capture_output=True)
+    data = json.loads(out.read_text())
+    assert data["stats"]["objects"] == 24 and "generated_at" in data and "results" in data

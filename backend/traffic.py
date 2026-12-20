@@ -22,7 +22,9 @@ Finally the best candidates are refined with the same bounded Brent search
 as the pairwise analysis (predictor.refine_minimum).
 
 This runs in a separate process (ProcessPoolExecutor) so the SGP4 C code,
-which holds Python's GIL, never slows down API requests.
+which holds Python's GIL, never slows down API requests. On small hosts the
+run can instead be done elsewhere (tools/compute_traffic.py, run by the
+update-tle GitHub Action) and served from a URL with RemoteTraffic.
 """
 import logging
 import threading
@@ -31,6 +33,7 @@ from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
+import requests
 from scipy.spatial import cKDTree
 from sgp4.api import Satrec, SatrecArray
 
@@ -237,3 +240,59 @@ def density(records, alt_range=(150.0, 2000.0), alt_bin_km=25.0, inc_bin_deg=2.0
         "inclination_edges_deg": inc_edges.tolist(),
         "counts": out,
     }
+
+
+class RemoteTraffic:
+    """Serves a catalogue-wide screening computed elsewhere, read from `url`.
+
+    Same status() shape as TrafficService, so the API and frontend do not
+    change. The JSON is re-read every `poll_s`, or `retry_s` after a failed
+    read, which keeps the previous result. Encounters whose TCA has passed
+    are dropped.
+    """
+
+    def __init__(self, url, session=None, poll_s=1800.0, retry_s=120.0, timeout_s=20.0,
+                 user_agent="satellite-collision-predictor/1.0"):
+        self.url = url
+        self.session = session or requests.Session()
+        self.poll_s = poll_s
+        self.retry_s = retry_s
+        self.timeout_s = timeout_s
+        self.user_agent = user_agent
+        self.result = None
+        self.error = None
+        self._next_poll = 0.0
+        self._lock = threading.Lock()
+
+    def _refresh(self):
+        try:
+            resp = self.session.get(self.url, timeout=(min(10.0, self.timeout_s), self.timeout_s),
+                                    headers={"User-Agent": self.user_agent})
+            resp.raise_for_status()
+            data = resp.json()
+            if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+                raise ValueError("unexpected JSON shape")
+            self.result, self.error = data, None
+            self._next_poll = time.time() + self.poll_s
+        except (requests.RequestException, ValueError) as exc:
+            self.error = f"Could not read precomputed traffic data: {exc}"
+            self._next_poll = time.time() + self.retry_s
+            log.warning("%s", self.error)
+
+    def status(self):
+        with self._lock:
+            if time.time() >= self._next_poll:
+                self._refresh()
+            result = self.result
+        if result is not None:
+            now = utc_now()
+            upcoming = [r for r in result["results"]
+                        if datetime.fromisoformat(r["tca"].replace("Z", "+00:00")) >= now]
+            result = {**result, "results": upcoming}
+        return {
+            "state": "ready" if result else "error",
+            "running_since": None,
+            "error": None if result else (self.error or "No precomputed traffic data yet."),
+            "result": result,
+            "catalog_version": result.get("catalog_version") if result else None,
+        }

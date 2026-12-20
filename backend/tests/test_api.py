@@ -198,6 +198,24 @@ def test_density(client):
     assert sum(map(sum, payload)) > 0
 
 
+def test_traffic_from_url_skips_worker(store, monkeypatch):
+    import traffic as traffic_mod
+    payload = {"window": {"start": "2000-01-01T00:00:00Z", "hours": 30, "step_s": 20},
+               "threshold_km": 10.0, "stats": {}, "results": []}
+
+    class Resp:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self): return payload
+
+    monkeypatch.setattr(traffic_mod.requests.Session, "get", lambda self, url, **kw: Resp())
+    monkeypatch.setattr(traffic_mod.TrafficService, "ensure_started",
+                        lambda self: pytest.fail("worker must not start when TRAFFIC_URL is set"))
+    client = make_client(store, traffic_url="https://mirror.example/traffic.json")
+    body = client.get("/traffic").get_json()
+    assert body["state"] == "ready" and body["result"]["threshold_km"] == 10.0
+
+
 def test_traffic_runs_in_worker_process(client):
     import time as _time
     deadline = _time.time() + 60

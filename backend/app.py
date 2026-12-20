@@ -22,7 +22,7 @@ from predictor import (DEFAULT_STEP_S, DEFAULT_WINDOW_HOURS, PropagationError, T
 from risk import ACCURACY_NOTE, CATEGORIES, accuracy_note, categorize, freshness, tle_age_days
 from screening import DEFAULT_TOP_N, screen
 from tle_store import TLEStore
-from traffic import TrafficService, density
+from traffic import RemoteTraffic, TrafficService, density
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend"))
 log = logging.getLogger(__name__)
@@ -62,7 +62,10 @@ def create_app(config=None, store=None):
     app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path="")
     app.config["APP_CONFIG"] = config
     app.extensions["tle_store"] = store
-    traffic = TrafficService(store)
+    if config.traffic_url:
+        traffic = RemoteTraffic(config.traffic_url, user_agent=config.user_agent)
+    else:
+        traffic = TrafficService(store)
     app.extensions["traffic"] = traffic
     CORS(app, origins=list(config.cors_origins))
     screen_lock = threading.Lock()
