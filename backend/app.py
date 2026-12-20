@@ -83,14 +83,15 @@ def create_app(config=None, store=None):
             raise ApiError(404, f"Satellite not found: {key}")
         return rec
 
-    def parse_hours():
+    def parse_hours(limit=None):
+        limit = config.max_window_hours if limit is None else limit
         raw = request.args.get("hours", str(DEFAULT_WINDOW_HOURS))
         try:
             hours = float(raw)
         except ValueError:
             raise ApiError(400, f"'hours' must be a number, got {raw!r}")
-        if not (1 <= hours <= config.max_window_hours):
-            raise ApiError(400, f"'hours' must be between 1 and {config.max_window_hours:g}")
+        if not (1 <= hours <= limit):
+            raise ApiError(400, f"'hours' must be between 1 and {limit:g}")
         return hours
 
     def parse_start():
@@ -177,7 +178,8 @@ def create_app(config=None, store=None):
     @app.get("/screen")
     def screen_one_vs_all():
         primary = lookup("sat")
-        hours, start = parse_hours(), parse_start()
+        hours = parse_hours(min(config.max_window_hours, config.max_screen_hours))
+        start = parse_start()
         top = parse_int("top", min(DEFAULT_TOP_N, config.max_screen_results), 1,
                         config.max_screen_results)
         cat = catalog()
@@ -319,6 +321,7 @@ def create_app(config=None, store=None):
             "limits": {
                 "default_hours": DEFAULT_WINDOW_HOURS,
                 "max_hours": config.max_window_hours,
+                "max_screen_hours": min(config.max_window_hours, config.max_screen_hours),
                 "step_s": DEFAULT_STEP_S,
                 "max_screen_results": config.max_screen_results,
             },

@@ -108,6 +108,15 @@ def test_screen_top_limit(client):
     assert client.get(f"/screen?sat=25544&top=500&start={START}").status_code == 400
 
 
+def test_screen_hours_limit(store):
+    client = make_client(store, max_screen_hours=24)
+    assert client.get(f"/screen?sat=25544&hours=48&start={START}").status_code == 400
+    assert client.get(f"/screen?sat=25544&hours=6&top=3&start={START}").status_code == 200
+    # Pair predictions keep the full window.
+    assert client.get(f"/predict?sat1=25544&sat2=20580&hours=48&start={START}").status_code == 200
+    assert client.get("/meta").get_json()["limits"]["max_screen_hours"] == 24
+
+
 def test_tles_all_and_subset(client):
     body = client.get("/tles").get_json()
     assert body["count"] == 24

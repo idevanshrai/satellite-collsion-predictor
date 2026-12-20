@@ -1,0 +1,25 @@
+# Render Blueprint: one web service that serves both the API and the frontend.
+# Deploy: Render dashboard -> New -> Blueprint -> pick this repo.
+services:
+  - type: web
+    name: satellite-collision-predictor
+    runtime: python
+    plan: free            # sleeps after 15 min idle; "starter" stays awake
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # Long --timeout: the worker downloads the TLE catalogue from CelesTrak
+    # before it serves requests, and that can take over a minute.
+    startCommand: gunicorn --workers 1 --threads 4 --timeout 300 --bind 0.0.0.0:$PORT "app:create_app()"
+    healthCheckPath: /meta
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: FETCH_TIMEOUT_S
+        value: "90"
+      # Whole-catalogue screening needs ~280 MB at 24 h and ~500 MB at 72 h;
+      # the free plan has 512 MB. Raise to 72 on a larger plan.
+      - key: MAX_SCREEN_HOURS
+        value: "24"
+      - key: REFRESH_TOKEN
+        generateValue: true

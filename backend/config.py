@@ -28,6 +28,9 @@ class Config:
     background_refresh: bool = True
     cors_origins: tuple = ("*",)
     max_window_hours: float = 72.0
+    # Screening against the whole catalogue costs ~2 MB of RAM per window hour;
+    # lower this on small hosts.
+    max_screen_hours: float = 72.0
     max_screen_results: int = 50
     host: str = "127.0.0.1"
     port: int = 5000
@@ -49,6 +52,7 @@ class Config:
             "background_refresh": ("BACKGROUND_REFRESH", _bool),
             "cors_origins": ("CORS_ORIGINS", _list),
             "max_window_hours": ("MAX_WINDOW_HOURS", float),
+            "max_screen_hours": ("MAX_SCREEN_HOURS", float),
             "max_screen_results": ("MAX_SCREEN_RESULTS", int),
             "host": ("HOST", str),
             "port": ("PORT", int),
