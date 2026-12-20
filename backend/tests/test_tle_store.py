@@ -22,12 +22,19 @@ class FakeResponse:
 
 
 class FakeSession:
-    def __init__(self, response=None, exc=None):
+    def __init__(self, response=None, exc=None, by_url=None):
         self.response, self.exc, self.calls = response, exc, []
+        self.by_url = by_url or {}  # url substring -> response or exception
 
     def get(self, url, timeout, headers):
         self.calls.append(url)
-        assert timeout > 0
+        connect, read = timeout
+        assert 0 < connect <= read
+        for key, outcome in self.by_url.items():
+            if key in url:
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
         if self.exc:
             raise self.exc
         return self.response
@@ -147,3 +154,31 @@ def test_record_identifiers():
     assert iss.launch_year == 1998
     assert iss.element_set_number == 999
     assert iss.rev_number_at_epoch == 52720
+
+
+def test_fallback_used_when_primary_unreachable(tmp_path):
+    session = FakeSession(by_url={"celestrak": requests.ConnectTimeout("blocked"),
+                                  "mirror": FakeResponse(SAMPLE_TEXT)})
+    store = TLEStore(str(tmp_path), groups=("sample",), session=session,
+                     fallback_url_template="https://mirror.example/{group}.tle")
+    assert store.refresh()["sample"] == "fetched 24 objects"
+    assert session.calls[-1] == "https://mirror.example/sample.tle"
+    assert len(store.catalog) == 24
+
+
+def test_both_sources_failing_reports_both(tmp_path):
+    session = FakeSession(by_url={"celestrak": requests.ConnectTimeout("blocked"),
+                                  "mirror": FakeResponse("", status=404)})
+    store = TLEStore(str(tmp_path), groups=("sample",), session=session,
+                     fallback_url_template="https://mirror.example/{group}.tle")
+    result = store.refresh()["sample"]
+    assert "primary failed" in result and "fallback failed" in result
+    assert len(store.catalog) == 0
+
+
+def test_primary_preferred_when_reachable(tmp_path):
+    session = FakeSession(FakeResponse(SAMPLE_TEXT))
+    store = TLEStore(str(tmp_path), groups=("sample",), session=session,
+                     fallback_url_template="https://mirror.example/{group}.tle")
+    store.refresh()
+    assert len(session.calls) == 1 and "celestrak" in session.calls[0]

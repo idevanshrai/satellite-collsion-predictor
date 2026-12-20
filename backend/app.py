@@ -44,6 +44,7 @@ def build_store(config):
         timeout_s=config.fetch_timeout_s,
         min_manual_interval_s=config.refresh_min_interval_s,
         user_agent=config.user_agent,
+        fallback_url_template=config.tle_fallback_url,
     )
     if config.auto_fetch:
         store.refresh()  # downloads only groups whose cache is missing or stale

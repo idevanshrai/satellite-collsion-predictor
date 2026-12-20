@@ -17,6 +17,10 @@ services:
         value: 3.13.5
       - key: FETCH_TIMEOUT_S
         value: "90"
+      # CelesTrak refuses connections from Render, so fall back to the copy that
+      # .github/workflows/update-tle.yml refreshes every 6 hours.
+      - key: TLE_FALLBACK_URL
+        value: https://raw.githubusercontent.com/idevanshrai/satellite-collsion-predictor/tle-data/{group}.tle
       # Whole-catalogue screening needs ~280 MB at 24 h and ~500 MB at 72 h;
       # the free plan has 512 MB. Raise to 72 on a larger plan.
       - key: MAX_SCREEN_HOURS

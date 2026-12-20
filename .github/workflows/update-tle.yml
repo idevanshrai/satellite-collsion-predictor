@@ -1,0 +1,69 @@
+# Mirrors CelesTrak's TLE files to the `tle-data` branch every 6 hours.
+# The live server reads from here when it cannot reach CelesTrak directly
+# (CelesTrak refuses connections from some cloud hosts). See TLE_FALLBACK_URL.
+#
+# The branch holds a single commit that is replaced on each run, so the
+# repository does not grow with every update.
+name: Update TLE data
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-tle
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GROUPS: active cosmos-2251-debris fengyun-1c-debris iridium-33-debris
+    steps:
+      - name: Start from the current mirror
+        run: |
+          mkdir data && cd data
+          git init -q
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          if git fetch -q --depth 1 origin tle-data; then
+            git checkout -q FETCH_HEAD -- .
+          fi
+          ls -la
+
+      - name: Download from CelesTrak
+        working-directory: data
+        run: |
+          ok=0
+          for g in $GROUPS; do
+            url="https://celestrak.org/NORAD/elements/gp.php?GROUP=${g}&FORMAT=tle"
+            if curl -fsS --retry 3 --retry-delay 20 --connect-timeout 30 --max-time 240 \
+                 -A "satellite-collision-predictor-mirror/1.0" -o "${g}.tmp" "$url" \
+               && grep -q '^1 ' "${g}.tmp" && grep -q '^2 ' "${g}.tmp"; then
+              mv "${g}.tmp" "${g}.tle"
+              echo "${g}: $(grep -c '^1 ' "${g}.tle") objects"
+              ok=$((ok + 1))
+            else
+              # Keep the previous file for this group.
+              echo "::warning::${g}: download failed, keeping previous copy"
+              rm -f "${g}.tmp"
+            fi
+          done
+          if [ "$ok" -eq 0 ]; then
+            echo "::error::No group could be downloaded from CelesTrak"
+            exit 1
+          fi
+
+      - name: Publish to the tle-data branch
+        working-directory: data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan new-data
+          git add -A -- '*.tle'
+          git commit -q -m "TLE data $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f origin new-data:tle-data

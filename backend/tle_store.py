@@ -1,5 +1,9 @@
 """Download, cache and parse TLE catalogues from CelesTrak.
 
+If CelesTrak cannot be reached (it refuses connections from some cloud hosts),
+an optional fallback URL is tried: a mirror such as the `tle-data` branch that
+.github/workflows/update-tle.yml keeps up to date.
+
 Files are cached on disk and only re-downloaded when older than the configured
 maximum age, so CelesTrak sees at most one request per group per interval no
 matter how many API requests we serve. Writes are atomic (temp file + rename),
@@ -220,7 +224,7 @@ class TLEStore:
     def __init__(self, tle_dir, groups=("active",), max_age_hours=6.0, timeout_s=20.0,
                  min_manual_interval_s=7200.0, user_agent="satellite-collision-predictor/1.0",
                  url_template=CELESTRAK_URL, session=None, max_epoch_age_days=3.0,
-                 failure_backoff_s=1800.0):
+                 failure_backoff_s=1800.0, fallback_url_template="", connect_timeout_s=10.0):
         self.tle_dir = tle_dir
         self.groups = tuple(groups)
         self.max_age_hours = max_age_hours
@@ -228,6 +232,8 @@ class TLEStore:
         self.min_manual_interval_s = min_manual_interval_s
         self.user_agent = user_agent
         self.url_template = url_template
+        self.fallback_url_template = fallback_url_template
+        self.connect_timeout_s = connect_timeout_s
         self.session = session or requests.Session()
         self.catalog = Catalog([], "empty")
         self.last_errors = {g: None for g in self.groups}
@@ -265,9 +271,10 @@ class TLEStore:
             return (datetime.now(timezone.utc) - newest).total_seconds() > self.max_epoch_age_days * 86400
         return False
 
-    def fetch_group(self, group):
-        url = self.url_template.format(group=group)
-        resp = self.session.get(url, timeout=self.timeout_s,
+    def _download(self, url, group):
+        # Short connect timeout: an unreachable host should fail fast so the
+        # fallback gets a turn; the read timeout covers slow large downloads.
+        resp = self.session.get(url, timeout=(min(self.connect_timeout_s, self.timeout_s), self.timeout_s),
                                 headers={"User-Agent": self.user_agent})
         if resp.status_code == 403:
             parsed = parse_not_updated(resp.text)
@@ -278,8 +285,23 @@ class TLEStore:
         if not records:
             # CelesTrak answers unknown groups with HTTP 200 and an error text.
             raise TLEFetchError(f"{group}: response contained no TLEs: {resp.text[:80].strip()!r}")
-        self._atomic_write(self.path(group), resp.text)
-        return len(records)
+        return resp.text, len(records)
+
+    def fetch_group(self, group):
+        try:
+            text, n = self._download(self.url_template.format(group=group), group)
+        except TLENotUpdated:
+            raise
+        except (requests.RequestException, TLEFetchError) as exc:
+            if not self.fallback_url_template:
+                raise
+            log.warning("%s: primary source failed (%s); trying fallback", group, exc)
+            try:
+                text, n = self._download(self.fallback_url_template.format(group=group), group)
+            except (requests.RequestException, TLEFetchError) as exc2:
+                raise TLEFetchError(f"{group}: primary failed: {exc}; fallback failed: {exc2}") from exc2
+        self._atomic_write(self.path(group), text)
+        return n
 
     @staticmethod
     def _atomic_write(path, text):

@@ -23,6 +23,7 @@ class Config:
     refresh_min_interval_s: float = 7200.0
     refresh_token: str = ""
     fetch_timeout_s: float = 20.0
+    tle_fallback_url: str = ""
     user_agent: str = "satellite-collision-predictor/1.0"
     auto_fetch: bool = True
     background_refresh: bool = True
@@ -47,6 +48,7 @@ class Config:
             "refresh_min_interval_s": ("REFRESH_MIN_INTERVAL_S", float),
             "refresh_token": ("REFRESH_TOKEN", str),
             "fetch_timeout_s": ("FETCH_TIMEOUT_S", float),
+            "tle_fallback_url": ("TLE_FALLBACK_URL", str),
             "user_agent": ("TLE_USER_AGENT", str),
             "auto_fetch": ("AUTO_FETCH", _bool),
             "background_refresh": ("BACKGROUND_REFRESH", _bool),
