@@ -1,5 +1,12 @@
 # Orbital Analysis: Satellite Conjunction Screening
 
+**Live demo:** https://satellite-collision-predictor-b77u.onrender.com
+
+> **Note:** The demo runs on Render's free plan, which puts the server to sleep
+> after 15 minutes without visitors. The first load after that can take a minute
+> or two while it wakes up and downloads the satellite catalogue. Screening one
+> object against the whole catalogue is also slower than running locally.
+
 Finds when two satellites come closest, and how close, using public orbital
 data. It can also screen one object against every active satellite.
 A 3D globe shows the real catalogue, the two orbits, the encounter geometry
