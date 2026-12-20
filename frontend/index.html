@@ -3,287 +3,345 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Satellite Collision Predictor - NASA-Grade Orbital Analysis</title>
+    <meta name="theme-color" content="#05070c">
+    <title>Orbital Analysis: Satellite Conjunction Screening</title>
+    <meta name="description" content="Closest-approach analysis and one-vs-all conjunction screening on public TLE data, with a real-time 3D globe.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+            "satellite.js": "https://esm.sh/satellite.js@5.0.0"
+        }
+    }
+    </script>
 </head>
 <body>
-    <!-- System Boot Splash Screen -->
-    <div id="splash-screen" class="splash-screen">
-        <div class="boot-container">
-            <div class="boot-header">
-                <div class="system-logo">
-                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none">
-                        <circle cx="12" cy="12" r="9" stroke="#0ea5e9" stroke-width="2"/>
-                        <path d="M12 3v3M12 18v3M3 12h3M18 12h3" stroke="#0ea5e9" stroke-width="2"/>
-                        <path d="M12 8v4l3 1.5" stroke="#0ea5e9" stroke-width="2"/>
-                    </svg>
-                </div>
-                <div class="system-title">
-                    <h1>ORBITAL ANALYSIS SYSTEM</h1>
-                    <p>Satellite Collision Prediction Suite</p>
-                </div>
-            </div>
-            
-            <div class="boot-progress">
-                <div class="progress-bar">
-                    <div class="progress-fill" id="boot-progress"></div>
-                </div>
-                <div class="progress-text" id="boot-status">Initializing core systems...</div>
-            </div>
-            
-            <div class="boot-log" id="boot-log">
-                <div class="log-entry">[00:00:00] SYSTEM: Loading kernel modules...</div>
-                <div class="log-entry">[00:00:01] SYSTEM: Initializing orbital mechanics engine...</div>
-                <div class="log-entry">[00:00:02] SYSTEM: Establishing ground station link...</div>
-                <div class="log-entry">[00:00:03] SYSTEM: Loading satellite ephemeris data...</div>
-                <div class="log-entry">[00:00:04] SYSTEM: Calibrating visualization systems...</div>
-            </div>
-            
-            <div class="boot-footer">
-                <div class="version-info">v2.7.3 | NASA-GRADE ORBITAL MECHANICS</div>
-                <div class="copyright">© 2024 Orbital Dynamics Laboratory</div>
+    <header class="topbar">
+        <div class="brand">
+            <svg class="brand-mark" width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <ellipse cx="16" cy="16" rx="13" ry="5.5" transform="rotate(-28 16 16)" stroke="currentColor" stroke-width="1.4" opacity="0.55"/>
+                <ellipse cx="16" cy="16" rx="13" ry="5.5" transform="rotate(32 16 16)" stroke="currentColor" stroke-width="1.4" opacity="0.55"/>
+                <circle cx="16" cy="16" r="3.2" fill="currentColor" opacity="0.25"/>
+                <circle cx="26.4" cy="10.3" r="2.1" class="brand-hit"/>
+            </svg>
+            <div>
+                <span class="brand-name">Orbital Analysis</span>
+                <span class="brand-sub">Conjunction screening on public TLEs</span>
             </div>
         </div>
-    </div>
+        <div class="topbar-right">
+            <span class="clock mono" id="sim-clock" title="Time shown on the globe">--</span>
+            <span class="badge" id="mode-badge">Live</span>
+            <span class="badge" id="freshness-badge" title="Age of the TLE data">TLE data: loading</span>
+            <button class="icon-btn" id="help-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+        </div>
+    </header>
 
-    <!-- Main Application -->
-    <div id="main-app" class="main-app hidden">
-        <!-- Navigation Header -->
-        <nav class="navigation-header">
-            <div class="nav-container">
-                <div class="nav-brand">
-                    <div class="brand-icon">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-                            <path d="M12 2v20M2 12h20" stroke="currentColor" stroke-width="2"/>
-                            <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2"/>
-                        </svg>
-                    </div>
-                    <div class="brand-text">
-                        <span class="brand-name">ORBITAL TRACKER</span>
-                        <span class="brand-version">v2.7.3</span>
+    <main class="layout">
+        <section class="viewport" aria-label="3D globe">
+            <canvas id="globe"></canvas>
+            <div class="banner" id="banner" hidden>
+                <span id="banner-text"></span>
+                <button class="btn btn-small" id="banner-retry">Retry</button>
+            </div>
+            <div class="globe-status" id="globe-status">Loading satellite catalogue…</div>
+            <div class="tooltip" id="tooltip" hidden></div>
+
+            <div class="legend" id="legend" aria-label="Orbit regimes"></div>
+
+            <div class="view-tools">
+                <button class="icon-btn" id="btn-reset" title="Reset view (R)" aria-label="Reset view">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke="currentColor" stroke-width="2"/><path d="M3 3v5h5" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+                <button class="icon-btn active" id="btn-orbits" title="Show orbits (O)" aria-label="Toggle orbits" aria-pressed="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="12" rx="10" ry="5" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+                <button class="icon-btn" id="btn-ground" title="Show ground track (G)" aria-label="Toggle ground track" aria-pressed="false">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M3 14c4-4 8 2 12-2s5-1 6 0" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+                <button class="icon-btn active" id="btn-sky" title="Sun, Moon and planets (C)" aria-label="Toggle Sun, Moon and planets" aria-pressed="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="9" cy="12" r="4" stroke="currentColor" stroke-width="2"/><circle cx="19" cy="6" r="2" fill="currentColor"/><path d="M9 3v2M9 19v2M2 12h2M14 12h2" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+            </div>
+
+            <div class="timeline" id="timeline" hidden>
+                <button class="icon-btn" id="tl-play" title="Play to TCA (Space)" aria-label="Play">
+                    <svg width="14" height="14" viewBox="0 0 24 24" id="tl-play-icon"><path d="M6 4l14 8-14 8z" fill="currentColor"/></svg>
+                </button>
+                <div class="tl-track">
+                    <input type="range" id="tl-slider" min="0" max="86400" step="1" value="0" aria-label="Simulation time">
+                    <div class="tl-tca" id="tl-tca" title="Time of closest approach"></div>
+                    <div class="tl-labels mono">
+                        <span id="tl-start">--</span>
+                        <span id="tl-now">--</span>
+                        <span id="tl-end">--</span>
                     </div>
                 </div>
-                
-                <div class="nav-controls">
-                    <div class="system-time" id="system-time">00:00:00 UTC</div>
-                    <div class="connection-status">
-                        <div class="status-indicator connected" id="connection-status"></div>
-                        <span>GROUND LINK</span>
+                <button class="btn btn-small" id="tl-jump" title="Jump to TCA (T)">TCA</button>
+                <button class="btn btn-small" id="tl-live" title="Back to live time (L)">Live</button>
+            </div>
+
+            <div class="encounter-view" id="encounter" hidden>
+                <canvas id="encounter-canvas"></canvas>
+                <div class="encounter-hud">
+                    <div>
+                        <strong>Encounter view</strong>
+                        <span class="muted small">Secondary's path relative to the primary, RIC frame at TCA. Satellite models enlarged.</span>
                     </div>
+                    <span class="mono small" id="encounter-time">T+00:00:00</span>
+                    <button class="btn btn-small" id="encounter-close" title="Back to globe (E)">Back to globe</button>
                 </div>
             </div>
-        </nav>
 
-        <!-- Main Content -->
-        <div class="main-content">
-            <!-- 3D Visualization Panel -->
-            <section class="visualization-panel">
-                <div class="panel-header">
-                    <h2 class="panel-title">EARTH ORBITAL VIEW</h2>
-                    <div class="view-controls">
-                        <button class="control-button" id="pause-rotation" title="Pause Rotation">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                <rect x="6" y="4" width="4" height="16" fill="currentColor"/>
-                                <rect x="14" y="4" width="4" height="16" fill="currentColor"/>
-                            </svg>
-                        </button>
-                        <button class="control-button" id="reset-camera" title="Reset View">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" stroke="currentColor" stroke-width="2"/>
-                                <path d="M21 3v5h-5" stroke="currentColor" stroke-width="2"/>
-                            </svg>
-                        </button>
-                        <button class="control-button" id="toggle-orbits" title="Toggle Orbits">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2"/>
-                            </svg>
-                        </button>
-                        <button class="control-button" id="fullscreen-toggle" title="Fullscreen">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" stroke="currentColor" stroke-width="2"/>
-                            </svg>
-                        </button>
+            <aside class="details-card" id="details" hidden aria-live="polite">
+                <div class="details-head">
+                    <h3 id="details-name">--</h3>
+                    <button class="icon-btn" id="details-close" aria-label="Close details">×</button>
+                </div>
+                <figure class="media" id="details-media" hidden>
+                    <img id="details-img" alt="" referrerpolicy="no-referrer">
+                    <figcaption class="small muted">
+                        <span id="details-caption"></span> ·
+                        <a id="details-wiki" target="_blank" rel="noopener">Wikipedia</a>
+                    </figcaption>
+                </figure>
+                <p class="media-desc small" id="details-desc" hidden></p>
+                <div id="details-sections"></div>
+                <p class="muted small" id="details-error" hidden></p>
+                <div class="details-actions">
+                    <button class="btn btn-small" id="details-primary">Set as primary</button>
+                    <button class="btn btn-small" id="details-secondary">Set as secondary</button>
+                </div>
+            </aside>
+        </section>
+
+        <aside class="sidebar" aria-label="Analysis">
+            <nav class="tabs" role="tablist" aria-label="Sections">
+                <button class="tab active" role="tab" id="tab-pair" aria-controls="pane-pair" aria-selected="true" data-tab="pair">Pair</button>
+                <button class="tab" role="tab" id="tab-screen" aria-controls="pane-screen" aria-selected="false" tabindex="-1" data-tab="screen">Screening</button>
+                <button class="tab" role="tab" id="tab-traffic" aria-controls="pane-traffic" aria-selected="false" tabindex="-1" data-tab="traffic">Traffic</button>
+                <button class="tab" role="tab" id="tab-about" aria-controls="pane-about" aria-selected="false" tabindex="-1" data-tab="about">About</button>
+            </nav>
+            <div class="panes">
+            <div class="pane" id="pane-pair" role="tabpanel" aria-labelledby="tab-pair">
+            <section class="panel">
+                <h2>Pair analysis</h2>
+                <p class="lede">Pick two objects to find when they pass closest, and how close.</p>
+                <div class="field">
+                    <label for="pick-1">Primary object</label>
+                    <div class="picker">
+                        <input id="pick-1" type="text" autocomplete="off" spellcheck="false" placeholder="Name or NORAD ID (press /)" role="combobox" aria-expanded="false" aria-controls="pick-1-list">
+                        <ul class="picker-list" id="pick-1-list" role="listbox" hidden></ul>
                     </div>
                 </div>
-                <div class="canvas-container">
-                    <canvas id="earth-canvas"></canvas>
-                    <div class="canvas-overlay">
-                        <div class="coordinates-display">
-                            <div class="coord-item">
-                                <span class="coord-label">LAT:</span>
-                                <span class="coord-value" id="lat-value">0.00°</span>
-                            </div>
-                            <div class="coord-item">
-                                <span class="coord-label">LON:</span>
-                                <span class="coord-value" id="lon-value">0.00°</span>
-                            </div>
-                            <div class="coord-item">
-                                <span class="coord-label">ALT:</span>
-                                <span class="coord-value" id="alt-value">400 km</span>
-                            </div>
-                        </div>
-                        <div class="time-display">
-                            <div class="time-label">MISSION ELAPSED TIME</div>
-                            <div class="time-value" id="mission-time">00:00:00</div>
-                        </div>
+                <div class="field">
+                    <label for="pick-2">Secondary object</label>
+                    <div class="picker">
+                        <input id="pick-2" type="text" autocomplete="off" spellcheck="false" placeholder="Name or NORAD ID" role="combobox" aria-expanded="false" aria-controls="pick-2-list">
+                        <ul class="picker-list" id="pick-2-list" role="listbox" hidden></ul>
                     </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label for="window-hours">Window</label>
+                        <select id="window-hours">
+                            <option value="6">6 h</option>
+                            <option value="12">12 h</option>
+                            <option value="24" selected>24 h</option>
+                            <option value="48">48 h</option>
+                            <option value="72">72 h</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary" id="analyze-btn" disabled>Find closest approach</button>
+                </div>
+                <p class="status" id="analyze-status" role="status"></p>
+                <p class="hint">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor"/><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.5" opacity="0.5"/></svg>
+                    <span>You can also click any dot on the globe and choose <em>Set as primary</em> or <em>Set as secondary</em>. The Screening and Traffic tabs list close passes to start from.</span>
+                </p>
+            </section>
+
+            <section class="panel" id="results" hidden>
+                <h2>Closest approach</h2>
+                <p class="pair" id="res-pair"></p>
+                <div class="readout category" id="res-category">
+                    <div class="readout-top">
+                        <span class="readout-label">Predicted miss distance</span>
+                        <span class="category-label" id="res-category-label"></span>
+                    </div>
+                    <div class="readout-value"><span id="res-miss">--</span><span class="readout-unit" id="res-miss-unit"></span></div>
+                    <div class="scale" id="miss-scale" aria-hidden="true">
+                        <div class="scale-bands">
+                            <span class="band very_close"></span><span class="band close"></span><span class="band near"></span><span class="band distant"></span>
+                        </div>
+                        <span class="scale-marker" id="miss-marker"></span>
+                        <div class="scale-ticks"><span>10 m</span><span>100 m</span><span>1 km</span><span>10 km</span><span>100 km</span><span>1000 km</span></div>
+                    </div>
+                    <span class="category-desc" id="res-category-desc"></span>
+                </div>
+                <dl class="kv">
+                    <dt>Relative speed</dt><dd class="mono" id="res-speed">--</dd>
+                    <dt>TCA (UTC)</dt><dd class="mono" id="res-tca-utc">--</dd>
+                    <dt>TCA (local)</dt><dd class="mono" id="res-tca-local">--</dd>
+                    <dt>Coarse 60 s estimate</dt><dd class="mono" id="res-coarse">--</dd>
+                    <dt>Radial / in-track / cross-track</dt><dd class="mono" id="res-ric">--</dd>
+                    <dt title="Upper bound over all spherical position uncertainties; a true Pc needs covariance data">Max. collision probability</dt><dd class="mono" id="res-pcmax">--</dd>
+                    <dt id="res-age1-label">TLE age</dt><dd class="mono" id="res-age1">--</dd>
+                    <dt id="res-age2-label">TLE age</dt><dd class="mono" id="res-age2">--</dd>
+                </dl>
+                <figure class="chart">
+                    <canvas id="distance-chart" aria-label="Distance between the two objects over the window"></canvas>
+                    <figcaption class="muted small">Separation sampled every 60 s by the backend (log scale). Filled dot: refined minimum. Hollow dot: best 60 s sample. Click to scrub.</figcaption>
+                </figure>
+                <figure class="chart">
+                    <canvas id="bplane-chart" class="bplane" aria-label="Encounter plane"></canvas>
+                    <figcaption class="muted small">Encounter plane (perpendicular to the relative velocity). Blue: combined hard-body circle at the primary. Red: miss vector. Orange dashed: the uncertainty size that would make a collision most likely, used for the upper bound.</figcaption>
+                </figure>
+                <h3>Summary</h3>
+                <p id="res-summary"></p>
+                <p class="note" id="res-note"></p>
+                <div class="btn-row">
+                    <button class="btn btn-primary" id="open-encounter">Encounter view (E)</button>
+                    <button class="btn" id="focus-tca">Zoom to TCA (F)</button>
+                </div>
+            </section>
+            </div>
+
+            <div class="pane" id="pane-screen" role="tabpanel" aria-labelledby="tab-screen" hidden>
+            <section class="panel">
+                <h2>Screen the primary</h2>
+                <p class="lede">Check the primary object against every other object in the catalogue and list the closest passes.</p>
+                <div class="field-row">
+                    <div class="field">
+                        <label for="screen-hours">Window</label>
+                        <select id="screen-hours">
+                            <option value="6">6 h</option>
+                            <option value="12">12 h</option>
+                            <option value="24" selected>24 h</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="screen-top">Results</label>
+                        <select id="screen-top">
+                            <option value="10">10</option>
+                            <option value="20" selected>20</option>
+                            <option value="50">50</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary" id="screen-btn" disabled>Screen primary</button>
+                </div>
+                <p class="status" id="screen-status" role="status"></p>
+                <div class="table-wrap">
+                    <table class="table" id="screen-table" hidden>
+                        <thead>
+                            <tr>
+                                <th data-key="name" scope="col">Object</th>
+                                <th data-key="miss_distance_km" scope="col" class="num">Miss</th>
+                                <th data-key="tca" scope="col">TCA (UTC)</th>
+                                <th data-key="relative_speed_km_s" scope="col" class="num">v<sub>rel</sub></th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
                 </div>
             </section>
 
-            <!-- Control Dashboard -->
-            <section class="control-dashboard">
-                <div class="dashboard-header">
-                    <h2>MISSION CONTROL</h2>
-                    <div class="dashboard-stats">
-                        <div class="stat">
-                            <span class="stat-value" id="total-sats">0</span>
-                            <span class="stat-label">TRACKED OBJECTS</span>
-                        </div>
-                        <div class="stat">
-                            <span class="stat-value" id="visible-sats">5</span>
-                            <span class="stat-label">VISIBLE</span>
-                        </div>
-                    </div>
-                </div>
+            </div>
 
-                <div class="control-section">
-                    <h3>TARGET SELECTION</h3>
-                    <div class="target-controls">
-                        <div class="selector-group">
-                            <label>PRIMARY TARGET</label>
-                            <select id="satellite-1">
-                                <option value="">Select satellite...</option>
-                            </select>
-                        </div>
-                        <div class="selector-group">
-                            <label>SECONDARY TARGET</label>
-                            <select id="satellite-2">
-                                <option value="">Select satellite...</option>
-                            </select>
-                        </div>
-                    </div>
+            <div class="pane" id="pane-traffic" role="tabpanel" aria-labelledby="tab-traffic" hidden>
+            <section class="panel" id="traffic-panel">
+                <h2>Closest passes in the whole catalogue</h2>
+                <p class="lede">Every tracked object against every other over the next 24 h, screened on the server with a k-d tree. Select a row to analyse the pair.</p>
+                <p class="status" id="traffic-status" role="status"></p>
+                <div class="table-wrap">
+                    <table class="table" id="traffic-table" hidden>
+                        <thead>
+                            <tr>
+                                <th scope="col">Pair</th>
+                                <th scope="col" class="num">Miss</th>
+                                <th scope="col">TCA (UTC)</th>
+                                <th scope="col" class="num">v<sub>rel</sub></th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
                 </div>
-
-                <div class="control-section">
-                    <h3>COLLISION ANALYSIS</h3>
-                    <button id="analyze-btn" class="primary-btn" disabled>
-                        <span>ANALYZE TRAJECTORY</span>
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" stroke="currentColor" stroke-width="2"/>
-                        </svg>
-                    </button>
-                    
-                    <div class="results-panel" id="results-panel">
-                        <div class="result-item">
-                            <span class="result-label">MINIMUM DISTANCE</span>
-                            <span class="result-value" id="min-distance">-- km</span>
-                        </div>
-                        <div class="result-item">
-                            <span class="result-label">TIME TO CLOSEST APPROACH</span>
-                            <span class="result-value" id="approach-time">--:--:--</span>
-                        </div>
-                        <div class="result-item">
-                            <span class="result-label">COLLISION RISK</span>
-                            <span class="risk-indicator" id="risk-indicator">
-                                <span class="risk-level">CALCULATING</span>
-                                <span class="risk-percentage">--%</span>
-                            </span>
-                        </div>
-                        <div class="result-item ai-narrative">
-                           <span class="result-label">AI ANALYSIS</span>
-                           <div class="result-value" id="ai-narrative-text">--</div>
-                        </div>
-                    </div>
+                <h3>How crowded low Earth orbit is</h3>
+                <div class="seg" role="group" aria-label="Object type">
+                    <button class="seg-btn active" data-mode="all">All</button>
+                    <button class="seg-btn" data-mode="payload">Payloads</button>
+                    <button class="seg-btn" data-mode="rocket body">Rocket bodies</button>
+                    <button class="seg-btn" data-mode="debris">Debris</button>
                 </div>
-
-                <div class="control-section">
-                    <h3>DATA MANAGEMENT</h3>
-                    <div class="data-controls">
-                        <button id="refresh-btn" class="secondary-btn">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                                <path d="M23 4v6h-6M1 20v-6h6" stroke="currentColor" stroke-width="2"/>
-                                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" stroke="currentColor" stroke-width="2"/>
-                            </svg>
-                            <span>REFRESH TLE DATA</span>
-                        </button>
-                        <div class="toggle-control">
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="show-all-toggle">
-                                <span class="toggle-slider"></span>
-                            </label>
-                            <span class="toggle-label">SHOW ALL SATELLITES</span>
-                        </div>
-                    </div>
-                    <div class="data-info">
-                        <span>Last updated: </span>
-                        <span id="last-update">--</span>
-                    </div>
-                </div>
-
-                <div class="control-section">
-                    <h3>SYSTEM LOG</h3>
-                    <div class="log-panel" id="system-log">
-                        <div class="log-entry">
-                            <span class="log-time">[00:00:00]</span>
-                            <span class="log-message">System initialized successfully</span>
-                        </div>
-                    </div>
-                </div>
+                <figure class="chart">
+                    <canvas id="density-chart" aria-label="Objects by altitude and inclination"></canvas>
+                    <figcaption class="muted small">
+                        <span class="mono" id="density-readout"></span><br>
+                        Objects by mean altitude and inclination (log colour scale). Constellations are sharp spots;
+                        the debris from the 2007 Fengyun-1C anti-satellite test and the 2009 Iridium–Cosmos collision forms broad bands.
+                    </figcaption>
+                </figure>
             </section>
-        </div>
 
-        <!-- Loading Overlay -->
-        <div class="loading-overlay hidden" id="loading-overlay">
-            <div class="loading-content">
-                <div class="loading-spinner"></div>
-                <div class="loading-text" id="loading-text">Processing orbital calculations...</div>
-                <div class="loading-progress">
-                    <div class="progress-bar">
-                        <div class="progress-fill" id="loading-progress"></div>
-                    </div>
-                </div>
             </div>
-        </div>
 
-        <!-- Satellite Info Panel -->
-        <div class="satellite-info-panel hidden" id="satellite-info">
-            <div class="info-header">
-                <h3 id="info-title">SATELLITE INFORMATION</h3>
-                <button class="close-btn" id="close-info">×</button>
+            <div class="pane" id="pane-about" role="tabpanel" aria-labelledby="tab-about" hidden>
+            <section class="panel about">
+                <h2>About the numbers</h2>
+                <p class="small muted">
+                    Every number shown (apart from quoted Wikipedia text) comes from the backend: SGP4 propagation of public TLEs,
+                    a 60 s coarse scan, then bounded refinement around each local minimum.
+                    Categories use miss distance only and are not collision probabilities.
+                </p>
+                <p class="small muted">
+                    Orbital data: <a href="https://celestrak.org" target="_blank" rel="noopener">CelesTrak</a>.
+                    Earth imagery: NASA Blue Marble and Black Marble (NASA Earth Observatory).
+                    Moon, planet and cloud textures: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> (CC BY 4.0).
+                    Satellite photos and descriptions: Wikipedia.
+                    Stars: Yale Bright Star Catalogue (public domain).
+                    In-browser propagation for the globe: <a href="https://github.com/shashwatak/satellite-js" target="_blank" rel="noopener">satellite.js</a> (MIT).
+                </p>
+                <p class="small muted">
+                    Sun, Moon and planets are drawn where they really are at the time shown
+                    (Astronomical Almanac and JPL approximate elements). The Moon is to scale;
+                    planets are enlarged so they are visible. The cloud layer is a static image, not live weather.
+                </p>
+            </section>
             </div>
-            <div class="info-content">
-                <div class="info-item">
-                    <span class="info-label">Name:</span>
-                    <span class="info-value" id="info-name">--</span>
-                </div>
-                <div class="info-item">
-                    <span class="info-label">Catalog ID:</span>
-                    <span class="info-value" id="info-id">--</span>
-                </div>
-                <div class="info-item">
-                    <span class="info-label">Altitude:</span>
-                    <span class="info-value" id="info-altitude">-- km</span>
-                </div>
-                <div class="info-item">
-                    <span class="info-label">Inclination:</span>
-                    <span class="info-value" id="info-inclination">--°</span>
-                </div>
-                <div class="info-item">
-                    <span class="info-label">Period:</span>
-                    <span class="info-value" id="info-period">-- min</span>
-                </div>
-                <div class="info-item">
-                    <span class="info-label">Launch Date:</span>
-                    <span class="info-value" id="info-launch">--</span>
-                </div>
             </div>
+        </aside>
+    </main>
+
+    <div class="modal" id="help" hidden role="dialog" aria-modal="true" aria-labelledby="help-title">
+        <div class="modal-card">
+            <div class="details-head">
+                <h3 id="help-title">Keyboard shortcuts</h3>
+                <button class="icon-btn" id="help-close" aria-label="Close">×</button>
+            </div>
+            <dl class="shortcuts">
+                <dt><kbd>/</kbd></dt><dd>Search primary object</dd>
+                <dt><kbd>Space</kbd></dt><dd>Play / pause towards TCA</dd>
+                <dt><kbd>T</kbd></dt><dd>Jump to TCA</dd>
+                <dt><kbd>F</kbd></dt><dd>Zoom to TCA</dd>
+                <dt><kbd>E</kbd></dt><dd>Encounter close-up view</dd>
+                <dt><kbd>L</kbd></dt><dd>Back to live time</dd>
+                <dt><kbd>R</kbd></dt><dd>Reset view</dd>
+                <dt><kbd>O</kbd></dt><dd>Toggle orbits</dd>
+                <dt><kbd>G</kbd></dt><dd>Toggle ground track</dd>
+                <dt><kbd>C</kbd></dt><dd>Toggle Sun, Moon and planets</dd>
+                <dt><kbd>Esc</kbd></dt><dd>Close panels</dd>
+                <dt><kbd>?</kbd></dt><dd>This help</dd>
+            </dl>
+            <p class="small muted">Drag to rotate, scroll to zoom, right-drag to pan. Hover a dot for its name, click for details.</p>
         </div>
     </div>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="app.js"></script>
+    <script src="config.js"></script>
+    <script type="module" src="js/main.js"></script>
 </body>
 </html>
